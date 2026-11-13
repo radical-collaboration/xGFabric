@@ -104,28 +104,38 @@ def tk_pinn_eval(config, path_to_pinn_tar, wind):
     env["INTERIM_DIR"] = tempfile.mkdtemp(dir=env["INTERIM_DIR"])
 
     _t1 = time.time()
-    cmd_tar = ["tar", "-xf", path_to_pinn_tar, "-C", env["INTERIM_DIR"]]
+    _key = path_to_pinn_tar
+    _cached = r8_timing.warm() and _key in r8_timing.CACHE
+    if _cached:
+        _t2 = time.time()
+        model, metadata = r8_timing.CACHE[_key]
+        _t3 = time.time()
+    else:
+        cmd_tar = ["tar", "-xf", path_to_pinn_tar, "-C", env["INTERIM_DIR"]]
 
-    tarproc = subprocess.Popen(
-        cmd_tar,
-        stdout=subprocess.DEVNULL,
-        stderr=subprocess.DEVNULL,
-    )
+        tarproc = subprocess.Popen(
+            cmd_tar,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
 
-    tarproc.communicate()
+        tarproc.communicate()
 
-    if tarproc.returncode != 0:
-        logger.warning(f"Error executing tar!")
-        raise ValueError(f"Error executing tar! {' '.join(cmd_tar)}")
+        if tarproc.returncode != 0:
+            logger.warning(f"Error executing tar!")
+            raise ValueError(f"Error executing tar! {' '.join(cmd_tar)}")
 
-    # Now, files are in env['INTERIM_DIR'], named as tk_do_pinn archived them
-    _t2 = time.time()
-    model, metadata = prepare(
-        env["INTERIM_DIR"] + "/pinn.weights.h5",
-        env["INTERIM_DIR"] + "/pinn.model_meta.json",
-        logger,
-    )
-    _t3 = time.time()
+        # Now, files are in env['INTERIM_DIR'], named as tk_do_pinn archived them
+        _t2 = time.time()
+        model, metadata = prepare(
+            env["INTERIM_DIR"] + "/pinn.weights.h5",
+            env["INTERIM_DIR"] + "/pinn.model_meta.json",
+            logger,
+        )
+        _t3 = time.time()
+        if r8_timing.warm():
+            r8_timing.CACHE[_key] = (model, metadata)
+
 
     # wind = (np.random.rand(1) * metadata["WS_MAX"])[0]
 
@@ -143,5 +153,5 @@ def tk_pinn_eval(config, path_to_pinn_tar, wind):
     r8_timing.LAST.clear()
     r8_timing.LAST.update(eval_start=_t0, setup_s=_t1 - _t0, extract_s=_t2 - _t1,
                           reload_s=_t3 - _t2, field_s=_t4 - _t3, cleanup_s=_t5 - _t4,
-                          cached=False)
+                          cached=_cached)
     return out
