@@ -112,30 +112,40 @@ def tk_fno_eval(config, path_to_fno_tar, wind):
     env["INTERIM_DIR"] = tempfile.mkdtemp(dir=env["INTERIM_DIR"])
 
     _t1 = time.time()
-    cmd_tar = ["tar", "-xf", path_to_fno_tar, "-C", env["INTERIM_DIR"]]
+    _key = path_to_fno_tar
+    _cached = r8_timing.warm() and _key in r8_timing.CACHE
+    if _cached:
+        _t2 = time.time()
+        model, meta, x_norm_grid, y_norm_grid, x_lin, y_lin = r8_timing.CACHE[_key]
+        _t3 = time.time()
+    else:
+        cmd_tar = ["tar", "-xf", path_to_fno_tar, "-C", env["INTERIM_DIR"]]
 
-    tarproc = subprocess.Popen(
-        cmd_tar,
-        stdout=subprocess.DEVNULL,
-        stderr=subprocess.DEVNULL,
-    )
+        tarproc = subprocess.Popen(
+            cmd_tar,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
 
-    tarproc.communicate()
+        tarproc.communicate()
 
-    if tarproc.returncode != 0:
-        logger.warning(f"Error executing tar!")
-        raise ValueError(f"Error executing tar! {' '.join(cmd_tar)}")
+        if tarproc.returncode != 0:
+            logger.warning(f"Error executing tar!")
+            raise ValueError(f"Error executing tar! {' '.join(cmd_tar)}")
 
-    # Now, files are in env['INTERIM_DIR']
-    _t2 = time.time()
-    model, meta = prepare(
-        env["INTERIM_DIR"] + "/model.weights.h5",
-        env["INTERIM_DIR"] + "/model_meta.json",
-        logger,
-    )
+        # Now, files are in env['INTERIM_DIR']
+        _t2 = time.time()
+        model, meta = prepare(
+            env["INTERIM_DIR"] + "/model.weights.h5",
+            env["INTERIM_DIR"] + "/model_meta.json",
+            logger,
+        )
 
-    x_norm_grid, y_norm_grid, x_lin, y_lin = precompute_static(meta)
-    _t3 = time.time()
+        x_norm_grid, y_norm_grid, x_lin, y_lin = precompute_static(meta)
+        _t3 = time.time()
+        if r8_timing.warm():
+            r8_timing.CACHE[_key] = (model, meta, x_norm_grid, y_norm_grid, x_lin, y_lin)
+
 
     x = np.linspace(x_min, x_max, 85)  # PCR counts
     y = np.linspace(y_min, y_max, 38)  # PCR counts
@@ -187,5 +197,5 @@ def tk_fno_eval(config, path_to_fno_tar, wind):
     r8_timing.LAST.clear()
     r8_timing.LAST.update(eval_start=_t0, setup_s=_t1 - _t0, extract_s=_t2 - _t1,
                           reload_s=_t3 - _t2, field_s=_t4 - _t3, cleanup_s=_t5 - _t4,
-                          cached=False)
+                          cached=_cached)
     return out
