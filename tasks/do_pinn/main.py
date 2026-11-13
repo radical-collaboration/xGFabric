@@ -1,3 +1,4 @@
+import time
 import glob
 import subprocess
 import tempfile
@@ -86,6 +87,8 @@ def tk_do_pinn(config, sims_list):
 
 
 def tk_pinn_eval(config, path_to_pinn_tar, wind):
+    from ..common import r8_timing
+    _t0 = time.time()
     env = register_task(
         config,
         config["AGENT_NAME"],
@@ -100,6 +103,7 @@ def tk_pinn_eval(config, path_to_pinn_tar, wind):
     # INFERENCE task dir, and close_task(clean=True) removes INTERIM_DIR
     env["INTERIM_DIR"] = tempfile.mkdtemp(dir=env["INTERIM_DIR"])
 
+    _t1 = time.time()
     cmd_tar = ["tar", "-xf", path_to_pinn_tar, "-C", env["INTERIM_DIR"]]
 
     tarproc = subprocess.Popen(
@@ -115,11 +119,13 @@ def tk_pinn_eval(config, path_to_pinn_tar, wind):
         raise ValueError(f"Error executing tar! {' '.join(cmd_tar)}")
 
     # Now, files are in env['INTERIM_DIR'], named as tk_do_pinn archived them
+    _t2 = time.time()
     model, metadata = prepare(
         env["INTERIM_DIR"] + "/pinn.weights.h5",
         env["INTERIM_DIR"] + "/pinn.model_meta.json",
         logger,
     )
+    _t3 = time.time()
 
     # wind = (np.random.rand(1) * metadata["WS_MAX"])[0]
 
@@ -131,5 +137,11 @@ def tk_pinn_eval(config, path_to_pinn_tar, wind):
     out.append(pinn_predict_field(model, metadata, pts_interested, wind, z=3.0))
     out.append(pinn_predict_field(model, metadata, pts_interested, wind, z=5.0))
 
+    _t4 = time.time()
     close_task(env, clean=True)
+    _t5 = time.time()
+    r8_timing.LAST.clear()
+    r8_timing.LAST.update(eval_start=_t0, setup_s=_t1 - _t0, extract_s=_t2 - _t1,
+                          reload_s=_t3 - _t2, field_s=_t4 - _t3, cleanup_s=_t5 - _t4,
+                          cached=False)
     return out

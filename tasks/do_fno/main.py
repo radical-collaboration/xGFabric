@@ -1,3 +1,4 @@
+import time
 import glob
 import subprocess
 import tempfile
@@ -86,6 +87,8 @@ def tk_do_fno(config, sims_list):
 
 
 def tk_fno_eval(config, path_to_fno_tar, wind):
+    from ..common import r8_timing
+    _t0 = time.time()
     env = register_task(
         config,
         config["AGENT_NAME"],
@@ -108,6 +111,7 @@ def tk_fno_eval(config, path_to_fno_tar, wind):
     # INFERENCE task dir, and close_task(clean=True) removes INTERIM_DIR
     env["INTERIM_DIR"] = tempfile.mkdtemp(dir=env["INTERIM_DIR"])
 
+    _t1 = time.time()
     cmd_tar = ["tar", "-xf", path_to_fno_tar, "-C", env["INTERIM_DIR"]]
 
     tarproc = subprocess.Popen(
@@ -123,6 +127,7 @@ def tk_fno_eval(config, path_to_fno_tar, wind):
         raise ValueError(f"Error executing tar! {' '.join(cmd_tar)}")
 
     # Now, files are in env['INTERIM_DIR']
+    _t2 = time.time()
     model, meta = prepare(
         env["INTERIM_DIR"] + "/model.weights.h5",
         env["INTERIM_DIR"] + "/model_meta.json",
@@ -130,6 +135,7 @@ def tk_fno_eval(config, path_to_fno_tar, wind):
     )
 
     x_norm_grid, y_norm_grid, x_lin, y_lin = precompute_static(meta)
+    _t3 = time.time()
 
     x = np.linspace(x_min, x_max, 85)  # PCR counts
     y = np.linspace(y_min, y_max, 38)  # PCR counts
@@ -175,5 +181,11 @@ def tk_fno_eval(config, path_to_fno_tar, wind):
         )
     )
 
+    _t4 = time.time()
     close_task(env, clean=True)
+    _t5 = time.time()
+    r8_timing.LAST.clear()
+    r8_timing.LAST.update(eval_start=_t0, setup_s=_t1 - _t0, extract_s=_t2 - _t1,
+                          reload_s=_t3 - _t2, field_s=_t4 - _t3, cleanup_s=_t5 - _t4,
+                          cached=False)
     return out
