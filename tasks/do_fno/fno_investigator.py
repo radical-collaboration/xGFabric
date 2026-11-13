@@ -52,9 +52,12 @@ class FNOInvestigator(ModelInvestigator):
 
         @self.flow.function_task
         async def do_inference(in_data: TypedData, config=None, model="na"):
+            import os as _os
+            import time as _time
+            _ts = _time.time()
             if model == "na" or config is None:
                 # pass through, no model yet
-                return TypedData(WIND_FIELD, {"arch": "na"})
+                return TypedData(WIND_FIELD, {"arch": "na", "t": {"task_start": _ts, "task_end": _time.time(), "pid": _os.getpid()}})
 
             from .main import tk_fno_eval
 
@@ -63,7 +66,9 @@ class FNOInvestigator(ModelInvestigator):
             wind = in_data.data["wind_speed"]
             result = tk_fno_eval(config, model, wind)
 
-            return TypedData(WIND_FIELD, {"arch": "fno", "result": result, "w": wind})
+            from ..common import r8_timing as _r8
+            _t = dict(_r8.LAST, task_start=_ts, task_end=_time.time(), pid=_os.getpid())
+            return TypedData(WIND_FIELD, {"arch": "fno", "result": result, "w": wind, "t": _t})
 
         self.inference_task = do_inference
 
@@ -82,8 +87,13 @@ class FNOInvestigator(ModelInvestigator):
 
         @self.learner.training_task(as_executable=False)
         async def do_fno(config, sims):
+            import time as _time
+            from ..common import r8_timing as _r8
             from .main import tk_do_fno
-            return tk_do_fno(config, sims)
+            _ts = _time.time()
+            _out = tk_do_fno(config, sims)
+            _r8.log("train", model="fno", t0=_ts, t1=_time.time(), sims=len(sims), out=_out)
+            return _out
 
         self.config["TASK_COUNTER"] = self.task_counter
         fno_tar = await do_fno(self.config.copy(), sim_fnames)

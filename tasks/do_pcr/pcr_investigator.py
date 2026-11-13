@@ -26,9 +26,12 @@ class PCRInvestigator(ModelInvestigator):
 
         @self.flow.function_task
         async def do_inference(in_data: TypedData, config=None, model="na"):
+            import os as _os
+            import time as _time
+            _ts = _time.time()
             if model == "na" or config is None:
                 # pass through, no model yet
-                return TypedData(WIND_FIELD, {"arch": "na"})
+                return TypedData(WIND_FIELD, {"arch": "na", "t": {"task_start": _ts, "task_end": _time.time(), "pid": _os.getpid()}})
 
             # PCR works on a range rather than a single data point.
             # for now, assume the wind is stable.
@@ -38,9 +41,9 @@ class PCRInvestigator(ModelInvestigator):
             wind = np.ones(13) * wind_single
             result = tk_pcr_eval(config, model, wind)
 
-            return TypedData(
-                WIND_FIELD, {"arch": "pcr", "result": result, "w": wind_single}
-            )
+            from ..common import r8_timing as _r8
+            _t = dict(_r8.LAST, task_start=_ts, task_end=_time.time(), pid=_os.getpid())
+            return TypedData(WIND_FIELD, {"arch": "pcr", "result": result, "w": wind_single, "t": _t})
 
         self.inference_task = do_inference
 
@@ -90,12 +93,22 @@ class PCRInvestigator(ModelInvestigator):
         @self.flow.function_task
         async def partition(config, sims, sensor_vals):
             from .main import tk_pcr_partition
-            return tk_pcr_partition(config, sims, sensor_vals)
+            import time as _time
+            from ..common import r8_timing as _r8
+            _ts = _time.time()
+            _out = tk_pcr_partition(config, sims, sensor_vals)
+            _r8.log("train", model="pcr", step="tk_pcr_partition", t0=_ts, t1=_time.time(), out=_out)
+            return _out
 
         @self.flow.function_task
         async def do_pcr(config, machine_data_output):
             from .main import tk_do_pcr
-            return tk_do_pcr(config, machine_data_output)
+            import time as _time
+            from ..common import r8_timing as _r8
+            _ts = _time.time()
+            _out = tk_do_pcr(config, machine_data_output)
+            _r8.log("train", model="pcr", step="tk_do_pcr", t0=_ts, t1=_time.time(), out=_out)
+            return _out
 
         @self.flow.function_task
         async def do_pack(config, *pcr_output_dirs):

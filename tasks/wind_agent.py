@@ -37,8 +37,12 @@ class WindFieldAgent(SciAgent):
 
         @self.flow.function_task
         async def simulate(config, sensor_pt):
+            import time as _time
+            from .common import r8_timing as _r8
+            _ts = _time.time()
             print("Do simulation")
             wind, fname = tk_do_simulation(config, sensor_pt)
+            _r8.log("simulate", t0=_ts, t1=_time.time())
             return wind, fname
 
         async def wrapper(sensor_pt):
@@ -55,9 +59,13 @@ class WindFieldAgent(SciAgent):
 
         @self.flow.function_task
         async def model_select(in_data: TypedData, models):
+            import time as _time
+            from .common import r8_timing as _r8
+            _ts = _time.time()
             # select the model with the shortest compute time.
             if len(models) == 0:
                 # assume first investigator
+                _r8.log("select", t0=_ts, t1=_time.time(), choice=0, n_models=0)
                 return 0
 
             shortest = models[0]
@@ -65,6 +73,8 @@ class WindFieldAgent(SciAgent):
                 if model["pi_runtime"] < shortest["pi_runtime"]:
                     shortest = model
 
+            _r8.log("select", t0=_ts, t1=_time.time(), choice=shortest["investigator"],
+                    n_models=len(models), runtimes=[m.get("pi_runtime") for m in models][-10:])
             return shortest["investigator"]  # default to latest model
 
         self.model_selector = model_select

@@ -146,6 +146,8 @@ def tk_do_pcr_pack(config, *pcr_output_dirs):
 
 
 def tk_pcr_eval(config, path_to_pcr_tar, wind):
+    from ..common import r8_timing
+    _t0 = time.time()
     env = register_task(
         config,
         config["AGENT_NAME"],
@@ -160,6 +162,7 @@ def tk_pcr_eval(config, path_to_pcr_tar, wind):
     # INFERENCE task dir, and close_task(clean=True) removes INTERIM_DIR
     env["INTERIM_DIR"] = tempfile.mkdtemp(dir=env["INTERIM_DIR"])
 
+    _t1 = time.time()
     cmd_tar = ["tar", "-xf", path_to_pcr_tar, "-C", env["INTERIM_DIR"]]
 
     tarproc = subprocess.Popen(
@@ -174,11 +177,19 @@ def tk_pcr_eval(config, path_to_pcr_tar, wind):
         logger.warning(f"Error executing tar!")
         raise ValueError(f"Error executing tar! {' '.join(cmd_tar)}")
 
+    _t2 = time.time()
     df = prepare(env["INTERIM_DIR"], logger)
+    _t3 = time.time()
 
     out = []
     out.append(predict_at_z(df, wind, 1))
     out.append(predict_at_z(df, wind, 3))
     out.append(predict_at_z(df, wind, 5))
+    _t4 = time.time()
     close_task(env, clean=True)
+    _t5 = time.time()
+    r8_timing.LAST.clear()
+    r8_timing.LAST.update(eval_start=_t0, setup_s=_t1 - _t0, extract_s=_t2 - _t1,
+                          reload_s=_t3 - _t2, field_s=_t4 - _t3, cleanup_s=_t5 - _t4,
+                          cached=False)
     return out
