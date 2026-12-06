@@ -108,6 +108,15 @@ def get(kind, key):
     v = r8_timing.CACHE.get(key)
     if v is not None:
         return v, key, "cached"
+    if os.environ.get("R12_TWO_PHASE") == "1":
+        # R12: no stale answers; a worker the two-phase loader missed
+        # loads here, synchronously
+        _loaders()
+        v = LOADERS[kind](key)
+        with LOCK:
+            r8_timing.CACHE[key] = v
+            _KIND[key] = kind
+        return v, key, "sync"
     ev = prefetch(kind, key)
     with LOCK:
         old = LATEST.get(kind, (None, None))[1]

@@ -71,6 +71,16 @@ class PINNInvestigator(ModelInvestigator):
 
         self.inference_task = do_inference
 
+        @self.flow.function_task
+        async def load_model(config=None, model="na"):
+            # R12: the two-phase loader, one call per pool worker and version
+            from ..common import r12 as _r12
+            if model == "na" or config is None:
+                return _r12.worker_id()
+            return _r12.load("pinn", model)
+
+        self.load_task = load_model
+
     # Training Pipeline
     async def do_train(self, runtime: RuntimeAPI, batch):
         # train: I need to simulate each of the points
@@ -102,6 +112,12 @@ class PINNInvestigator(ModelInvestigator):
     async def main_loop(self, runtime: RuntimeAPI):
         # runtime
         runtime.set_inference_task(self.inference_task)
+        if self.config.get("R12_TWO_PHASE") == "1":
+            runtime.set_model_loader(
+                self.load_task,
+                workers=int(self.config.get("R12_WORKERS", "64")),
+                parallel=int(self.config.get("R12_PARALLEL", "6")),
+                timeout=float(self.config.get("R12_TIMEOUT", "180")))
 
         # register callback
         runtime.subscribe_to_topic(runtime.ON_INPUT, self.incoming_callback)
@@ -114,5 +130,7 @@ class PINNInvestigator(ModelInvestigator):
 
             model = await self.do_train(runtime, batch)
             cpy = self.config.copy()
+            from ..common import r12 as _r12
+            _r12.publish_log("pinn", model)
             runtime.publish_new_model({"config": cpy, "model": model})
             self.incoming.clear()
