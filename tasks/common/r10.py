@@ -44,10 +44,13 @@ def on() -> bool:
 
 def _loaders():
     # importing the task modules registers their loaders (and pulls TF)
+    # importlib, not `from ..do_fno import main`: the task packages define a
+    # lazy PEP 562 __getattr__ that recurses on the from-import
+    import importlib
     if "fno" not in LOADERS:
-        from ..do_fno import main as _fno  # noqa: F401
+        importlib.import_module("..do_fno.main", __package__)
     if "pinn" not in LOADERS:
-        from ..do_pinn import main as _pinn  # noqa: F401
+        importlib.import_module("..do_pinn.main", __package__)
 
 
 def _evict(kind):
