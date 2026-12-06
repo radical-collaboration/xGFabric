@@ -21,6 +21,7 @@ warm-model cache, R8_WARM_MODEL=1):
 The mode of every answer (cached, stale, sync) and the model it used are
 returned with the answer's timings.
 """
+import importlib
 import os
 import threading
 import time
@@ -44,10 +45,12 @@ def on() -> bool:
 
 def _loaders():
     # importing the task modules registers their loaders (and pulls TF)
+    # (importlib: `from ..pkg import main` recurses through the packages'
+    # lazy PEP 562 __getattr__)
     if "fno" not in LOADERS:
-        from ..do_fno import main as _fno  # noqa: F401
+        importlib.import_module("..do_fno.main", __package__)
     if "pinn" not in LOADERS:
-        from ..do_pinn import main as _pinn  # noqa: F401
+        importlib.import_module("..do_pinn.main", __package__)
 
 
 def _evict(kind):
