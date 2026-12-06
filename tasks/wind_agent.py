@@ -64,7 +64,8 @@ class WindFieldAgent(SciAgent):
             _ts = _time.time()
             try:  # R10: warm a cold worker, load the newest models ahead of use
                 from .common import r10 as _r10
-                if _r10.on():
+                from .common import r12 as _r12
+                if _r10.on() and not _r12.on():
                     _r10.prewarm_async()
                     _r10.prefetch_models(models)
             except Exception as _exc:
@@ -109,6 +110,11 @@ class WindFieldAgent(SciAgent):
     async def model_publish_cb(
         self, inv: ModelInvestigator, model_args: dict, acc_metrics: dict
     ):
+        import time as _time
+        from .common import r8_timing as _r8
+        # R12: under two-phase activation this fires when a model activates
+        _r8.log("r12activate", investigator=inv.get_id(),
+                model=(model_args or {}).get("model"), t=_time.time())
         await self.model_to_process.put(
             {
                 "investigator": inv.get_id(),
