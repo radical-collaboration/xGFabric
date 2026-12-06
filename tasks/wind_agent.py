@@ -62,6 +62,13 @@ class WindFieldAgent(SciAgent):
             import time as _time
             from .common import r8_timing as _r8
             _ts = _time.time()
+            try:  # R10: warm a cold worker, load the newest models ahead of use
+                from .common import r10 as _r10
+                if _r10.on():
+                    _r10.prewarm_async()
+                    _r10.prefetch_models(models)
+            except Exception as _exc:
+                _r8.log("r10hook", err=repr(_exc)[:300])
             # select the model with the shortest compute time.
             if len(models) == 0:
                 # assume first investigator
@@ -79,6 +86,22 @@ class WindFieldAgent(SciAgent):
 
         self.model_selector = model_select
 
+        @self.flow.function_task
+        async def r10_prewarm(hold_until):
+            # R10: one per pool worker at start; holding until `hold_until`
+            # keeps each worker busy, so every task lands on its own worker
+            import os as _os
+            import time as _time
+            from .common import r10 as _r10
+            from .common import r8_timing as _r8
+            _ts = _time.time()
+            info = _r10.prewarm()
+            _time.sleep(max(0.0, hold_until - _time.time()))
+            _r8.log("r10prewarm", t0=_ts, t1=_time.time(), **info)
+            return dict(info, pid=_os.getpid())
+
+        self.r10_prewarm = r10_prewarm
+
         # resource allocation vars
         self.model_to_process: asyncio.Queue[dict] = asyncio.Queue()
         self.models: list[dict] = []
@@ -95,6 +118,20 @@ class WindFieldAgent(SciAgent):
         )
 
     async def main_loop(self, runtime: RuntimeAPI):
+
+        if self.config.get("R10_PREWARM") == "1":
+            import time as _time
+            n = int(self.config.get("R10_PREWARM_N", "64"))
+            hold = float(self.config.get("R10_PREWARM_HOLD", "60"))
+            t_end = _time.time() + hold
+            res = await asyncio.gather(*[self.r10_prewarm(t_end) for _ in range(n)],
+                                       return_exceptions=True)
+            ok = [r for r in res if isinstance(r, dict)]
+            logger.warning("r10 prewarm: %d tasks, %d distinct workers, %d warm, "
+                           "%d errors: %s", n, len({r["pid"] for r in ok}),
+                           sum(1 for r in ok if r.get("state") == "warm"),
+                           len(res) - len(ok),
+                           [repr(r)[:200] for r in res if not isinstance(r, dict)][:3])
 
         runtime.start_investigator(self.fno)
         runtime.start_investigator(self.pinn)

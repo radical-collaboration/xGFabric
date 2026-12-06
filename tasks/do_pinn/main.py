@@ -86,6 +86,32 @@ def tk_do_pinn(config, sims_list):
     return env["OUTPUT_DIR"] + "/pinn.tar.gz"
 
 
+def _r10_load_pinn(path):
+    """R10: load one PINN archive into memory (model, metadata)."""
+    with tempfile.TemporaryDirectory(prefix="r10-pinn-") as d:
+        subprocess.run(["tar", "-xf", path, "-C", d], check=True,
+                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        return tuple(prepare(d + "/pinn.weights.h5", d + "/pinn.model_meta.json",
+                             logging.getLogger(__name__)))
+
+
+def _r10_warm_pinn():
+    from ..common import r10
+    model, metadata = _r10_load_pinn(r10.ref("pinn"))
+    x = np.linspace(x_min, x_max, 85)
+    y = np.linspace(y_min, y_max, 38)
+    pinn_predict_field(model, metadata, np.meshgrid(x, y), 0.5, z=1.0)
+
+
+def _r10_register():
+    from ..common import r10
+    r10.LOADERS["pinn"] = _r10_load_pinn
+    r10.WARMERS["pinn"] = _r10_warm_pinn
+
+
+_r10_register()
+
+
 def tk_pinn_eval(config, path_to_pinn_tar, wind):
     from ..common import r8_timing
     _t0 = time.time()
@@ -105,8 +131,15 @@ def tk_pinn_eval(config, path_to_pinn_tar, wind):
 
     _t1 = time.time()
     _key = path_to_pinn_tar
+    from ..common import r10
+    _served, _mode = _key, None
     _cached = r8_timing.warm() and _key in r8_timing.CACHE
-    if _cached:
+    if r10.on() and r8_timing.warm():
+        _t2 = time.time()
+        (model, metadata), _served, _mode = r10.get("pinn", _key)
+        _t3 = time.time()
+        _cached = _mode == "cached"
+    elif _cached:
         _t2 = time.time()
         model, metadata = r8_timing.CACHE[_key]
         _t3 = time.time()
@@ -153,5 +186,6 @@ def tk_pinn_eval(config, path_to_pinn_tar, wind):
     r8_timing.LAST.clear()
     r8_timing.LAST.update(eval_start=_t0, setup_s=_t1 - _t0, extract_s=_t2 - _t1,
                           reload_s=_t3 - _t2, field_s=_t4 - _t3, cleanup_s=_t5 - _t4,
-                          cached=_cached)
+                          cached=_cached, r10_mode=_mode, r10_served=_served,
+                          r10_fresh=_served == _key)
     return out
