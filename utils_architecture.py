@@ -63,6 +63,16 @@ def register_task(
     env["FULL_TASK_NAME"] = fpath
 
     task_dir = env["PLAYGROUND_DIR"] + fpath
+    if not exist_ok and os.path.isdir(task_dir):
+        # R11 (local patch): a task that is run again -- the task dispatcher
+        # requeues the tasks of a lost endpoint -- finds the directory of its
+        # earlier attempt.  Keep that attempt's (possibly partial) output
+        # under <task_dir>.attempt-<n> and start this one in a fresh
+        # directory, so the attempts never mix and the rerun cannot fail.
+        n = 1
+        while os.path.exists(f"{task_dir}.attempt-{n}"):
+            n += 1
+        os.rename(task_dir, f"{task_dir}.attempt-{n}")
     os.makedirs(task_dir, exist_ok=exist_ok)
     os.makedirs(task_dir + "/results", exist_ok=exist_ok)
     os.makedirs(task_dir + "/logs", exist_ok=exist_ok)
