@@ -35,7 +35,7 @@ LATEST: dict = {}     # kind -> (seq, archive path) of the newest loaded model
 SEQ = [0]
 LOADERS: dict = {}    # kind -> fn(archive path) -> cache value
 WARMERS: dict = {}    # kind -> fn() -> None (one prediction with a loaded model)
-KEEP = 3              # loaded models kept per kind and worker
+KEEP = int(os.environ.get("R10_KEEP", "3"))  # loaded models kept per kind and worker
 _WARM = {"state": "cold", "t": None, "err": None}
 
 
